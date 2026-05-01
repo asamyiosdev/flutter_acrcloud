@@ -5,6 +5,9 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_acrcloud/src/acrcloud_response.dart';
+import 'package:flutter/foundation.dart';
+import 'dart:io';
+
 
 /// A configuration object with the values necessary to access the ACRCloud API.
 class ACRCloudConfig {
@@ -35,6 +38,10 @@ class ACRCloudSession {
     ACRCloud._channel.invokeMethod('cancel');
     dispose();
   }
+
+
+
+
 
   void dispose() {
     _volume.close();
@@ -86,6 +93,7 @@ class ACRCloud {
     });
 
     _isSetUp = true;
+
   }
 
   /// Begin recognizing a track.
@@ -102,5 +110,33 @@ class ACRCloud {
     _session = ACRCloudSession._();
     _channel.invokeMethod('listen');
     return _session!;
+  }
+
+
+  static void cancel() async {
+    await ACRCloud._channel.invokeMethod('cancel');
+  }
+
+  static Future<void> cancelRecord() async{
+    await ACRCloud._forceStopAndroidSession();
+  }
+
+  static Future<void> _forceStopAndroidSession() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+
+    // Workaround for plugin race conditions on Android where mic may stay active
+    // if cancel is called while native state is transitioning.
+    for (final delayMs in [0, 250]) {
+      try {
+        if (delayMs > 0) {
+          await Future.delayed(Duration(milliseconds: delayMs));
+        }
+        await _channel.invokeMethod('cancel');
+      } catch (_) {
+        // Ignore errors like NOT_LISTENING; this is best-effort cleanup.
+      }
+    }
   }
 }

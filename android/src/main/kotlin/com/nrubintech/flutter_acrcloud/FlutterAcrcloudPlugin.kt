@@ -41,6 +41,7 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
 
   private lateinit var config: ACRCloudConfig
   private lateinit var client: ACRCloudClient
+  private var isClientInitialized = false
 
   private var onPermissionGrant: (() -> Unit)? = null
 
@@ -66,6 +67,7 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
         return
       }
 
+      ensureClientInitialized()
       isListening = true
       client.startRecognize()
       result.success(true)
@@ -98,6 +100,7 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
 
     client = ACRCloudClient()
     client.initWithConfig(config)
+    isClientInitialized = true
 
     result.success(true)
   }
@@ -153,13 +156,36 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
 
   private fun stopListeningSafely() {
     try {
-      if (::client.isInitialized) {
+      if (::client.isInitialized && isClientInitialized) {
         client.stopRecordToRecognize()
+        runIfExists(client, "release")
+        runIfExists(client, "destroy")
+        isClientInitialized = false
       }
     } catch (_: Exception) {
       // Best-effort cleanup to release microphone resources.
     } finally {
       isListening = false
+    }
+  }
+
+  private fun ensureClientInitialized() {
+    if (::client.isInitialized && isClientInitialized) return
+    if (!::config.isInitialized) return
+
+    client = ACRCloudClient()
+    client.initWithConfig(config)
+    isClientInitialized = true
+  }
+
+  private fun runIfExists(target: Any, methodName: String) {
+    try {
+      val method = target.javaClass.methods.firstOrNull {
+        it.name == methodName && it.parameterCount == 0
+      }
+      method?.invoke(target)
+    } catch (_: Exception) {
+      // Ignore method availability differences across ACR SDK versions.
     }
   }
 }
