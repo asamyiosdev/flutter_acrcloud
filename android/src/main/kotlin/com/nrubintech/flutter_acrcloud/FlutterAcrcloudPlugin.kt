@@ -72,13 +72,7 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
     }
 
     else if (call.method == "cancel") {
-      if (!isListening) {
-        result.error("NOT_LISTENING", "Not listening, so nothing to cancel.", null)
-        return
-      }
-
-      client.stopRecordToRecognize()
-      isListening = false
+      stopListeningSafely()
       result.success(true)
     }
 
@@ -109,13 +103,13 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
   }
 
   override fun onDetachedFromEngine(@NonNull binding: FlutterPlugin.FlutterPluginBinding) {
+    stopListeningSafely()
     channel.setMethodCallHandler(null)
   }
 
   private inner class ACRListener : IACRCloudListener {
     override fun onResult(result: ACRCloudResult?) {
-      client.stopRecordToRecognize()
-      isListening = false
+      stopListeningSafely()
       channel.invokeMethod("result", result?.result)
     }
 
@@ -127,7 +121,9 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
     if (requestCode == 29) {
       isPermissionGranted = grantResults.isNotEmpty() && grantResults.first() == PackageManager.PERMISSION_GRANTED
-      onPermissionGrant?.invoke()
+      if (isPermissionGranted) {
+        onPermissionGrant?.invoke()
+      }
 
       return true
     }
@@ -136,6 +132,7 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
   }
 
   override fun onDetachedFromActivity() {
+    stopListeningSafely()
     currentActivity = null
   }
 
@@ -150,6 +147,19 @@ class FlutterAcrcloudPlugin: FlutterPlugin, MethodCallHandler, PluginRegistry.Re
   }
 
   override fun onDetachedFromActivityForConfigChanges() {
+    stopListeningSafely()
     currentActivity = null
+  }
+
+  private fun stopListeningSafely() {
+    try {
+      if (::client.isInitialized) {
+        client.stopRecordToRecognize()
+      }
+    } catch (_: Exception) {
+      // Best-effort cleanup to release microphone resources.
+    } finally {
+      isListening = false
+    }
   }
 }
